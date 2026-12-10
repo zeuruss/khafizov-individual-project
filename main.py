@@ -1,6 +1,7 @@
 from pathlib import Path
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from auth import check_credentials, get_current_user, login_user, logout_user
@@ -8,6 +9,7 @@ import data_service
 
 app = FastAPI()
 templates = Jinja2Templates(directory=str(Path(__file__).with_name('templates')))
+app.mount('/static', StaticFiles(directory=str(Path(__file__).with_name('static'))), name='static')
 
 
 def require_user(request: Request):
@@ -29,7 +31,9 @@ def show_trips(
     trip_id: str | None = None,
     l: int | None = None,
     r: int | None = None,
-    bench: int | None = None
+    bench: int | None = None,
+    top_k: int | None = None,
+    min_passengers: str | None = None,
 ):
     user = require_user(request)
     if isinstance(user, RedirectResponse):
@@ -58,6 +62,14 @@ def show_trips(
     if bench == 1:
         benchmark_result = data_service.run_benchmark_test()
 
+    top_k_result = None
+    if top_k is not None:
+        try:
+            parsed_min_passengers = int(min_passengers) if min_passengers not in (None, '') else 0
+            top_k_result = data_service.get_top_k_trips(top_k, parsed_min_passengers)
+        except ValueError as error:
+            top_k_result = {'error': str(error)}
+
     return templates.TemplateResponse(
         request=request,
         name='dashboard.html',
@@ -72,7 +84,8 @@ def show_trips(
             'segment_build_ms': data_service.segment_build_ms,
             'search_result': search_result,
             'query_result': query_result,
-            'benchmark': benchmark_result
+            'benchmark': benchmark_result,
+            'top_k_result': top_k_result
         }
     )
 

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}NYC Taxi Analytics{% endblock %}</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="container">
+        <nav>
+            <a class="brand" href="/trips">NYC Taxi Analytics</a>
+            <div class="nav-right">
+                {% if user %}
+                    <span>Вы вошли как {{ user }}</span>
+                    <form class="inline" method="post" action="/api/logout">
+                        <button type="submit">Выйти</button>
+                    </form>
+                {% else %}
+                    <a class="btn nav-login" href="/login">Войти</a>
+                {% endif %}
+            </div>
+        </nav>
+        <main>
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

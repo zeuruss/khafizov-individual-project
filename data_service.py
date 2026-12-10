@@ -3,8 +3,10 @@ import random
 from pathlib import Path
 from time import perf_counter
 
-from structures import MyHashMap, SegmentTreeIndex
+from hashmap import MyHashMap
+from segment_tree import SegmentTreeIndex
 from trip import Trip
+from heap import top_k_largest
 
 LIMIT_ROWS = 50000
 DATASET_PATH = Path(__file__).with_name('train.csv')
@@ -153,3 +155,31 @@ def run_benchmark_test():
 
     speedup = round(naive_ms / st_ms, 1) if st_ms > 0 else 0
     return {'naive_ms': naive_ms, 'st_ms': st_ms, 'speedup': speedup}
+
+def get_top_k_trips(k: int = 10, min_passengers: int | None = None):
+    if k < 1 or k > 100:
+        raise ValueError('K должно быть от 1 до 100')
+
+    pool = trips if min_passengers is None else [
+        t for t in trips if t.passenger_count >= min_passengers
+    ]
+
+    start = perf_counter()
+    heap_top = top_k_largest(pool, k, key=lambda t: t.trip_duration)
+    heap_ms = round((perf_counter() - start) * 1000, 3)
+
+    start = perf_counter()
+    sorted_top = sorted(pool, key=lambda t: t.trip_duration, reverse=True)[:k]
+    sort_ms = round((perf_counter() - start) * 1000, 3)
+
+    speedup = round(sort_ms / heap_ms, 2) if heap_ms > 0 else 0
+    return {
+        'k': k,
+        'min_passengers': min_passengers,
+        'pool_size': len(pool),
+        'items': heap_top,
+        'heap_ms': heap_ms,
+        'sort_ms': sort_ms,
+        'speedup': speedup,
+        'same_result': [t.id for t in heap_top] == [t.id for t in sorted_top],
+    }

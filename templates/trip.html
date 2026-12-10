@@ -1,36 +1,42 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-    <meta charset="UTF-8">
-    <title>Поездка {{ trip.id }}</title>
-</head>
-<body>
-    <h1>Информация о поездке {{ trip.id }}</h1>
-    <p>Поиск через MyHashMap: <b>{{ hash_ms }} ms</b> | Обычный линейный поиск: <b>{{ linear_ms }} ms</b></p>
+{% extends "base.html" %}
 
-    {% if request.query_params.get("updated") %}<p>Длительность обновлена.</p>{% endif %}
-    {% if request.query_params.get("error") %}<p>Длительность должна быть неотрицательной.</p>{% endif %}
+{% block title %}Поездка {{ trip.id }} — NYC Taxi Analytics{% endblock %}
 
-    <ul>
-        <li>row_id (индекс в Segment Tree): {{ trip.row_id }}</li>
-        <li>ID поездки: {{ trip.id }}</li>
-        <li>Vendor ID: {{ trip.vendor_id }}</li>
-        <li>Время начала (pickup): {{ trip.pickup_datetime }}</li>
-        <li>Время окончания (dropoff): {{ trip.dropoff_datetime }}</li>
-        <li>Количество пассажиров: {{ trip.passenger_count }}</li>
-        <li>Координаты посадки: {{ trip.pickup_latitude }}, {{ trip.pickup_longitude }}</li>
-        <li>Координаты высадки: {{ trip.dropoff_latitude }}, {{ trip.dropoff_longitude }}</li>
-        <li>store_and_fwd_flag: {{ trip.store_and_fwd_flag }}</li>
-        <li>Длительность поездки (сек): <b>{{ trip.trip_duration }}</b></li>
-    </ul>
+{% block content %}
+<a class="back-link" href="/trips">← Назад к дашборду</a>
+<section class="form-card trip-card">
+    <p class="eyebrow">Детали поездки</p>
+    <h1>{{ trip.id }}</h1>
+    <div class="badges">
+        <span class="badge">HashMap: {{ hash_ms }} ms</span>
+        <span class="badge">Linear: {{ linear_ms }} ms</span>
+    </div>
 
-    <h2>Изменить длительность поездки (Segment Tree UPDATE)</h2>
-    <form method="post" action="/trips/{{ trip.id }}/update">
-        <label>Новая длительность (сек): <input type="number" name="trip_duration" value="{{ trip.trip_duration }}" min="0" required></label>
+    {% if request.query_params.get("updated") %}
+        <p class="success">Длительность поездки обновлена.</p>
+    {% endif %}
+    {% if request.query_params.get("error") %}
+        <p class="error">Длительность должна быть неотрицательной.</p>
+    {% endif %}
+
+    <dl class="trip-details">
+        <div><dt>row_id (индекс)</dt><dd>{{ trip.row_id }}</dd></div>
+        <div><dt>ID поездки</dt><dd>{{ trip.id }}</dd></div>
+        <div><dt>Vendor ID</dt><dd>{{ trip.vendor_id }}</dd></div>
+        <div><dt>Время посадки</dt><dd>{{ trip.pickup_datetime }}</dd></div>
+        <div><dt>Время высадки</dt><dd>{{ trip.dropoff_datetime }}</dd></div>
+        <div><dt>Пассажиры</dt><dd>{{ trip.passenger_count }}</dd></div>
+        <div><dt>Координаты посадки</dt><dd>{{ trip.pickup_latitude }}, {{ trip.pickup_longitude }}</dd></div>
+        <div><dt>Координаты высадки</dt><dd>{{ trip.dropoff_latitude }}, {{ trip.dropoff_longitude }}</dd></div>
+        <div><dt>store_and_fwd_flag</dt><dd>{{ trip.store_and_fwd_flag }}</dd></div>
+        <div><dt>Длительность</dt><dd><strong>{{ trip.trip_duration }}</strong> сек</dd></div>
+    </dl>
+
+    <h2>Обновить длительность</h2>
+    <form class="form-row" method="post" action="/trips/{{ trip.id }}/update">
+        <label for="trip-duration">Новая длительность (сек)</label>
+        <input id="trip-duration" type="number" name="trip_duration" value="{{ trip.trip_duration }}" min="0" required>
         <button type="submit">Обновить</button>
     </form>
-
-    <br>
-    <a href="/trips">Вернуться к таблице поездок</a>
-</body>
-</html>
+</section>
+{% endblock %}

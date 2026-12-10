@@ -1,98 +1,226 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-    <meta charset="UTF-8">
-    <title>NYC Taxi Dashboard</title>
-</head>
-<body>
-    <form method="post" action="/api/logout">
-        Пользователь: <b>{{ user }}</b>
-        <button type="submit">Logout</button>
-    </form>
-    <hr>
+{% extends "base.html" %}
 
-    <h1>Аналитический дашборд NYC Taxi</h1>
+{% block title %}Дашборд — NYC Taxi Analytics{% endblock %}
 
-    <h2>1. Статистика индексов (HashMap и Segment Tree)</h2>
-    <ul>
-        <li>Загружено поездок: {{ total_rows }}</li>
-        <li>Время построения HashMap: {{ hash_build_ms }} ms</li>
-        <li>HashMap capacity: {{ hash_stats.capacity }} (load factor: {{ hash_stats.load_factor }})</li>
-        <li>Пустых корзин: {{ hash_stats.empty_buckets }}, макс. цепочка коллизий: {{ hash_stats.max_bucket }}</li>
-        <li>Время построения Segment Tree: {{ segment_build_ms }} ms</li>
-    </ul>
+{% block content %}
+<header class="page-header">
+    <div>
+        <p class="eyebrow">Аналитика поездок Нью-Йорка</p>
+        <h1>Дашборд поездок</h1>
+    </div>
+</header>
 
-    <hr>
-    <h2>2. Поиск поездки по ID (MyHashMap vs Linear Search)</h2>
-    <form method="get" action="/trips">
-        <label>ID поездки: <input type="text" name="trip_id" placeholder="id0729323" required></label>
-        <button type="submit">Найти</button>
-    </form>
+<section class="stats-grid" aria-label="Статистика проекта">
+    <article class="card stat-card">
+        <span class="stat-label">Поездок загружено</span>
+        <strong class="stat-value">{{ total_rows }}</strong>
+        <span class="muted">записей из train.csv</span>
+    </article>
+    <article class="card stat-card">
+        <span class="stat-label">HashMap</span>
+        <strong class="stat-value">{{ hash_build_ms }} <small>ms</small></strong>
+        <span class="muted">capacity {{ hash_stats.capacity }} · load {{ hash_stats.load_factor }} · макс. коллизии {{ hash_stats.max_bucket }}</span>
+    </article>
+    <article class="card stat-card">
+        <span class="stat-label">Segment Tree</span>
+        <strong class="stat-value">{{ segment_build_ms }} <small>ms</small></strong>
+        <span class="muted">построение индекса суммы</span>
+    </article>
+    <article class="card stat-card stat-highlight">
+        <span class="stat-label">BinaryMinHeap</span>
+        <strong class="stat-value">O(n log K)</strong>
+        <span class="muted">отбор Top-K поездок</span>
+    </article>
+</section>
 
-    {% if search_result %}
-        {% if search_result.trip %}
-            <p>Найдена поездка: <a href="/trips/{{ search_result.trip.id }}">{{ search_result.trip.id }}</a> (row_id: {{ search_result.trip.row_id }})</p>
-        {% else %}
-            <p>Поездка с таким ID не найдена.</p>
+<section class="workspace">
+    <div class="tabs" role="tablist" aria-label="Инструменты аналитики">
+        <button class="tab-btn" id="tab-search" type="button" role="tab" aria-controls="panel-search">Поиск по ID</button>
+        <button class="tab-btn" id="tab-segment" type="button" role="tab" aria-controls="panel-segment">Сумма на отрезке</button>
+        <button class="tab-btn" id="tab-topk" type="button" role="tab" aria-controls="panel-topk">Top-K поездок</button>
+    </div>
+
+    <section class="panel" id="panel-search" role="tabpanel" aria-labelledby="tab-search">
+        <div class="panel-heading">
+            <div>
+                <h2>Поиск по ID</h2>
+                <p class="muted">Сравнение MyHashMap и линейного поиска</p>
+            </div>
+        </div>
+        <form class="form-row" method="get" action="/trips">
+            <label for="trip-id">ID поездки</label>
+            <input id="trip-id" type="text" name="trip_id" placeholder="Например, id0729323" value="{{ request.query_params.get('trip_id', '') }}" required>
+            <button type="submit">Найти поездку</button>
+        </form>
+        {% if search_result %}
+            <div class="result-box">
+                {% if search_result.trip %}
+                    <p>Найдена поездка: <a href="/trips/{{ search_result.trip.id }}">{{ search_result.trip.id }}</a> <span class="muted">(row_id {{ search_result.trip.row_id }})</span></p>
+                {% else %}
+                    <p class="error">Поездка с таким ID не найдена.</p>
+                {% endif %}
+                <div class="badges">
+                    <span class="badge">HashMap: {{ search_result.hash_ms }} ms</span>
+                    <span class="badge">Linear: {{ search_result.linear_ms }} ms</span>
+                </div>
+            </div>
         {% endif %}
-        <p>Время Hash lookup: <b>{{ search_result.hash_ms }} ms</b> | Время Linear search: <b>{{ search_result.linear_ms }} ms</b></p>
-    {% endif %}
+    </section>
 
-    <hr>
-    <h2>3. Запрос суммы времени поездок на отрезке (Segment Tree)</h2>
-    <form method="get" action="/trips">
-        <label>Индекс L: <input type="number" name="l" min="0" required></label>
-        <label>Индекс R: <input type="number" name="r" min="0" required></label>
-        <button type="submit">Посчитать сумму (SUM)</button>
-    </form>
-
-    {% if query_result %}
-        {% if query_result.error %}
-            <p>{{ query_result.error }}</p>
-        {% else %}
-            <p>Отрезок [{{ query_result.l }} .. {{ query_result.r }}]:</p>
-            <ul>
-                <li>Сумма через Segment Tree: <b>{{ query_result.st_sum }} сек</b> (время: {{ query_result.st_ms }} ms)</li>
-                <li>Сумма обычным проходом: <b>{{ query_result.naive_sum }} сек</b> (время: {{ query_result.naive_ms }} ms)</li>
-            </ul>
+    <section class="panel" id="panel-segment" role="tabpanel" aria-labelledby="tab-segment" hidden>
+        <div class="panel-heading">
+            <div>
+                <h2>Сумма длительности на отрезке</h2>
+                <p class="muted">Запрос Segment Tree и обычный проход по поездкам</p>
+            </div>
+        </div>
+        <form class="form-row" method="get" action="/trips">
+            <label for="range-l">Индекс L</label>
+            <input id="range-l" type="number" name="l" min="0" value="{{ request.query_params.get('l', '') }}" required>
+            <label for="range-r">Индекс R</label>
+            <input id="range-r" type="number" name="r" min="0" value="{{ request.query_params.get('r', '') }}" required>
+            <button type="submit">Посчитать сумму</button>
+        </form>
+        {% if query_result %}
+            <div class="result-box">
+                {% if query_result.error %}
+                    <p class="error">{{ query_result.error }}</p>
+                {% else %}
+                    <p>Отрезок [{{ query_result.l }}–{{ query_result.r }}]: <strong>{{ query_result.st_sum }}</strong> секунд через Segment Tree и <strong>{{ query_result.naive_sum }}</strong> секунд обычным проходом.</p>
+                    <div class="badges">
+                        <span class="badge">Segment Tree: {{ query_result.st_ms }} ms</span>
+                        <span class="badge">Обычный проход: {{ query_result.naive_ms }} ms</span>
+                    </div>
+                {% endif %}
+            </div>
         {% endif %}
-    {% endif %}
+        <div class="benchmark-row">
+            <a class="btn" href="/trips?bench=1">Тест 1000 операций</a>
+            {% if benchmark %}
+                <div class="result-box">
+                    <span>Segment Tree: <strong>{{ benchmark.st_ms }} ms</strong></span>
+                    <span>Обычный проход: <strong>{{ benchmark.naive_ms }} ms</strong></span>
+                    <span class="badge">Ускорение {{ benchmark.speedup }}x</span>
+                </div>
+            {% endif %}
+        </div>
+    </section>
 
-    <p><a href="/trips?bench=1">Запустить тест (1000 операций update + query)</a></p>
-    {% if benchmark %}
-        <p>Результат теста 1000 операций: Segment Tree = <b>{{ benchmark.st_ms }} ms</b>, Обычный проход = <b>{{ benchmark.naive_ms }} ms</b> (ускорение в {{ benchmark.speedup }}x раз)</p>
-    {% endif %}
+    <section class="panel" id="panel-topk" role="tabpanel" aria-labelledby="tab-topk" hidden>
+        <div class="panel-heading">
+            <div>
+                <h2>Самые долгие поездки</h2>
+                <p class="muted">BinaryMinHeap против полной сортировки</p>
+            </div>
+        </div>
+        <form class="form-row" method="get" action="/trips">
+            <label for="top-k">Количество K</label>
+            <input id="top-k" type="number" name="top_k" value="{{ top_k_result.k if top_k_result and not top_k_result.error else request.query_params.get('top_k', 10) }}" min="1" max="100" required>
+            <label for="min-passengers">Мин. пассажиров</label>
+            <input id="min-passengers" type="number" name="min_passengers" min="1" max="9" placeholder="Любое" value="{{ top_k_result.min_passengers if top_k_result and not top_k_result.error and top_k_result.min_passengers is not none else request.query_params.get('min_passengers', '') }}">
+            <button type="submit">Найти Top-K</button>
+        </form>
+        {% if top_k_result %}
+            {% if top_k_result.error %}
+                <p class="error">{{ top_k_result.error }}</p>
+            {% else %}
+                <div class="result-box">
+                    <p>Обработано поездок: <strong>{{ top_k_result.pool_size }}</strong> · результаты совпали с сортировкой: <strong>{{ 'Да' if top_k_result.same_result else 'Нет' }}</strong></p>
+                    <div class="badges">
+                        <span class="badge">Heap: {{ top_k_result.heap_ms }} ms</span>
+                        <span class="badge">Sorted: {{ top_k_result.sort_ms }} ms</span>
+                        <span class="badge badge-highlight">Ускорение {{ top_k_result.speedup }}x</span>
+                    </div>
+                </div>
+                {% if top_k_result['items'] %}
+                    <div class="table-wrap">
+                        <table>
+                            <thead><tr><th>#</th><th>ID</th><th>Пассажиры</th><th>Длительность (сек)</th><th>Время посадки</th></tr></thead>
+                            <tbody>
+                            {% for t in top_k_result['items'] %}
+                                <tr>
+                                    <td>{{ loop.index }}</td>
+                                    <td><a href="/trips/{{ t.id }}">{{ t.id }}</a></td>
+                                    <td>{{ t.passenger_count }}</td>
+                                    <td>{{ t.trip_duration }}</td>
+                                    <td>{{ t.pickup_datetime }}</td>
+                                </tr>
+                            {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                {% else %}
+                    <p class="muted">По заданным условиям поездок не найдено.</p>
+                {% endif %}
+            {% endif %}
+        {% endif %}
+    </section>
+</section>
 
-    <hr>
-    <h2>4. Таблица поездок (отсортировано по pickup_datetime)</h2>
-    <p>Страница {{ page }} из {{ total_pages }}</p>
-
-    <table border="1">
-        <tr>
-            <th>row_id</th>
-            <th>ID</th>
-            <th>Время посадки</th>
-            <th>Пассажиры</th>
-            <th>Длительность (сек)</th>
-        </tr>
-        {% for trip in trips %}
-        <tr>
-            <td>{{ trip.row_id }}</td>
-            <td><a href="/trips/{{ trip.id }}">{{ trip.id }}</a></td>
-            <td>{{ trip.pickup_datetime }}</td>
-            <td>{{ trip.passenger_count }}</td>
-            <td>{{ trip.trip_duration }}</td>
-        </tr>
-        {% endfor %}
-    </table>
-
-    <p>
+<section class="trips-section">
+    <div class="section-heading">
+        <div>
+            <p class="eyebrow">Данные</p>
+            <h2>Поездки (по времени посадки)</h2>
+        </div>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr><th>row_id</th><th>ID</th><th>Время посадки</th><th>Пассажиры</th><th>Длительность (сек)</th></tr>
+            </thead>
+            <tbody>
+            {% for trip in trips %}
+                <tr>
+                    <td>{{ trip.row_id }}</td>
+                    <td><a href="/trips/{{ trip.id }}">{{ trip.id }}</a></td>
+                    <td>{{ trip.pickup_datetime }}</td>
+                    <td>{{ trip.passenger_count }}</td>
+                    <td>{{ trip.trip_duration }}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <nav class="pagination" aria-label="Навигация по страницам">
         {% if page > 1 %}
-            <a href="/trips?page={{ page - 1 }}">Назад</a>
+            <a class="btn" href="/trips?page={{ page - 1 }}">Назад</a>
+        {% else %}
+            <span class="btn disabled">Назад</span>
         {% endif %}
+        <span>Страница <strong>{{ page }}</strong> из <strong>{{ total_pages }}</strong></span>
         {% if page < total_pages %}
-            <a href="/trips?page={{ page + 1 }}">Вперед</a>
+            <a class="btn" href="/trips?page={{ page + 1 }}">Вперёд</a>
+        {% else %}
+            <span class="btn disabled">Вперёд</span>
         {% endif %}
-    </p>
-</body>
-</html>
+    </nav>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    (() => {
+        const tabs = Array.from(document.querySelectorAll('.tab-btn'));
+        const panels = Array.from(document.querySelectorAll('[role="tabpanel"]'));
+        const activeTab = {% if top_k_result %}'topk'{% elif query_result or benchmark %}'segment'{% else %}'search'{% endif %};
+
+        function activateTab(name) {
+            tabs.forEach((tab) => {
+                const active = tab.id === `tab-${name}`;
+                tab.classList.toggle('active', active);
+                tab.setAttribute('aria-selected', String(active));
+                tab.tabIndex = active ? 0 : -1;
+            });
+            panels.forEach((panel) => {
+                panel.hidden = panel.id !== `panel-${name}`;
+            });
+        }
+
+        tabs.forEach((tab) => {
+            tab.addEventListener('click', () => activateTab(tab.id.replace('tab-', '')));
+        });
+        activateTab(activeTab);
+    })();
+</script>
+{% endblock %}
