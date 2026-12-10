@@ -1,5 +1,7 @@
 from collections import defaultdict
 
+from heap import top_k_largest
+
 
 def build_graph(trips, precision=2):
     edges = defaultdict(lambda: defaultdict(int))
@@ -35,11 +37,11 @@ def compute_pagerank(trips, precision=2, damping=0.85, iterations=20, top_n=10):
                 new[dst] += damping * ranks[src] * w / out_weight[src]
         ranks = new
 
-    ranked = sorted(ranks.items(), key=lambda kv: -kv[1])
+    ranked = top_k_largest(ranks.items(), top_n, key=lambda kv: kv[1])
     total = sum(ranks.values()) or 1.0
     top = [
         {'lat': lat, 'lon': lon, 'score': round(s, 6), 'percent': round(s / total * 100, 3)}
-        for (lat, lon), s in ranked[:top_n]
+        for (lat, lon), s in ranked
     ]
     meta = {'zones': n, 'edges': sum(len(v) for v in edges.values())}
     return top, meta
