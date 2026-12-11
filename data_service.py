@@ -8,6 +8,10 @@ from segment_tree import SegmentTreeIndex
 from trip import Trip
 from heap import top_k_largest
 
+_pagerank_cache = {}
+_lsh_index = None
+_anomalies_cache = {}
+
 LIMIT_ROWS = 50000
 DATASET_PATH = Path(__file__).with_name('train.csv')
 
@@ -45,14 +49,12 @@ def load_trips():
 
 trips = load_trips()
 
-# 1. Строим HashMap (начинаем с capacity=8, как в ДЗ №2)
 start = perf_counter()
 hash_index = MyHashMap()
 for trip in trips:
     hash_index.put(trip.id, trip.row_id)
 hash_build_ms = round((perf_counter() - start) * 1000, 2)
 
-# 2. Строим SegmentTree (как в ДЗ №3)
 durations = [t.trip_duration for t in trips]
 start = perf_counter()
 st_index = SegmentTreeIndex(durations)
@@ -117,6 +119,7 @@ def update_trip_duration(row_id: int, new_value: int):
         raise ValueError('Длительность не может быть отрицательной')
     trips[row_id].trip_duration = new_value
     st_index.update(row_id, new_value)
+    _anomalies_cache.clear()
 
 
 def run_benchmark_test():
@@ -183,3 +186,58 @@ def get_top_k_trips(k: int = 10, min_passengers: int | None = None):
         'speedup': speedup,
         'same_result': [t.id for t in heap_top] == [t.id for t in sorted_top],
     }
+
+
+def get_pagerank_result(top_n: int = 10, precision: int = 2):
+    if not 1 <= top_n <= 50:
+        raise ValueError('top_n должно быть от 1 до 50')
+    cache_key = (top_n, precision)
+    if cache_key not in _pagerank_cache:
+        from pagerank import compute_pagerank
+
+        start = perf_counter()
+        top, meta = compute_pagerank(trips, precision=precision, top_n=top_n)
+        elapsed_ms = round((perf_counter() - start) * 1000, 2)
+        _pagerank_cache[cache_key] = {
+            'top': top,
+            'meta': meta,
+            'elapsed_ms': elapsed_ms,
+            'top_n': top_n,
+        }
+    return _pagerank_cache[cache_key]
+
+
+def run_bootstrap(repeats: int = 1000, stat_name: str = 'mean'):
+    from bootstrap_service import bootstrap_ci
+
+    return bootstrap_ci(
+        [t.trip_duration for t in trips],
+        repeats=repeats,
+        stat_name=stat_name,
+    )
+
+
+def get_lsh_index():
+    global _lsh_index
+    if _lsh_index is None:
+        from lsh import ZoneLSHIndex
+
+        _lsh_index = ZoneLSHIndex(trips, num_perm=128, min_destinations=5)
+    return _lsh_index
+
+
+def find_similar_zones(zone: str, width: int = 4, top_n: int = 10):
+    return get_lsh_index().query(zone, width=width, top_n=top_n)
+
+
+def run_anomaly_detection(top_n: int = 10, n_estimators: int = 100):
+    cache_key = (top_n, n_estimators)
+    if cache_key not in _anomalies_cache:
+        from anomalies import detect_anomalies
+
+        _anomalies_cache[cache_key] = detect_anomalies(
+            trips,
+            top_n=top_n,
+            n_estimators=n_estimators,
+        )
+    return _anomalies_cache[cache_key]

@@ -34,6 +34,16 @@ def show_trips(
     bench: int | None = None,
     top_k: int | None = None,
     min_passengers: str | None = None,
+    run_pagerank: int | None = None,
+    pr_top_n: int = 10,
+    boot_repeats: int | None = None,
+    boot_stat: str = 'mean',
+    lsh_zone: str | None = None,
+    lsh_width: int = 4,
+    lsh_init: int | None = None,
+    run_iforest: int | None = None,
+    if_top_n: int = 10,
+    if_trees: int = 100,
 ):
     user = require_user(request)
     if isinstance(user, RedirectResponse):
@@ -70,6 +80,41 @@ def show_trips(
         except ValueError as error:
             top_k_result = {'error': str(error)}
 
+    pagerank_result = None
+    if run_pagerank == 1:
+        try:
+            pagerank_result = data_service.get_pagerank_result(top_n=pr_top_n)
+        except ValueError as error:
+            pagerank_result = {'error': str(error)}
+
+    bootstrap_result = None
+    if boot_repeats is not None:
+        try:
+            bootstrap_result = data_service.run_bootstrap(boot_repeats, boot_stat)
+        except ValueError as error:
+            bootstrap_result = {'error': str(error)}
+
+    lsh_result = None
+    lsh_sample_zones = None
+    if lsh_zone is not None:
+        lsh_sample_zones = data_service.get_lsh_index().popular_zones[:10]
+        try:
+            lsh_result = data_service.find_similar_zones(lsh_zone.strip(), width=lsh_width)
+        except ValueError as error:
+            lsh_result = {'error': str(error)}
+    elif lsh_init == 1:
+        lsh_sample_zones = data_service.get_lsh_index().popular_zones[:10]
+
+    anomalies_result = None
+    if run_iforest == 1:
+        try:
+            anomalies_result = data_service.run_anomaly_detection(
+                top_n=if_top_n,
+                n_estimators=if_trees,
+            )
+        except ValueError as error:
+            anomalies_result = {'error': str(error)}
+
     return templates.TemplateResponse(
         request=request,
         name='dashboard.html',
@@ -85,7 +130,12 @@ def show_trips(
             'search_result': search_result,
             'query_result': query_result,
             'benchmark': benchmark_result,
-            'top_k_result': top_k_result
+            'top_k_result': top_k_result,
+            'pagerank_result': pagerank_result,
+            'bootstrap_result': bootstrap_result,
+            'lsh_result': lsh_result,
+            'lsh_sample_zones': lsh_sample_zones,
+            'anomalies_result': anomalies_result
         }
     )
 

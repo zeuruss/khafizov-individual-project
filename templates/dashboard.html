@@ -1,11 +1,10 @@
 {% extends "base.html" %}
 
-{% block title %}Дашборд — NYC Taxi Analytics{% endblock %}
+{% block title %}NYC Taxi Analytics{% endblock %}
 
 {% block content %}
 <header class="page-header">
     <div>
-        <p class="eyebrow">Аналитика поездок Нью-Йорка</p>
         <h1>Дашборд поездок</h1>
     </div>
 </header>
@@ -19,7 +18,7 @@
     <article class="card stat-card">
         <span class="stat-label">HashMap</span>
         <strong class="stat-value">{{ hash_build_ms }} <small>ms</small></strong>
-        <span class="muted">capacity {{ hash_stats.capacity }} · load {{ hash_stats.load_factor }} · макс. коллизии {{ hash_stats.max_bucket }}</span>
+        <span class="muted">capacity {{ hash_stats.capacity }}, load {{ hash_stats.load_factor }}, макс. коллизии {{ hash_stats.max_bucket }}</span>
     </article>
     <article class="card stat-card">
         <span class="stat-label">Segment Tree</span>
@@ -38,6 +37,10 @@
         <button class="tab-btn" id="tab-search" type="button" role="tab" aria-controls="panel-search">Поиск по ID</button>
         <button class="tab-btn" id="tab-segment" type="button" role="tab" aria-controls="panel-segment">Сумма на отрезке</button>
         <button class="tab-btn" id="tab-topk" type="button" role="tab" aria-controls="panel-topk">Top-K поездок</button>
+        <button class="tab-btn" id="tab-pagerank" type="button" role="tab" aria-controls="panel-pagerank">PageRank зон</button>
+        <button class="tab-btn" id="tab-bootstrap" type="button" role="tab" aria-controls="panel-bootstrap">Bootstrap (95% ДИ)</button>
+        <button class="tab-btn" id="tab-lsh" type="button" role="tab" aria-controls="panel-lsh">MinHash + LSH</button>
+        <button class="tab-btn" id="tab-iforest" type="button" role="tab" aria-controls="panel-iforest">Аномалии (IF + IQR)</button>
     </div>
 
     <section class="panel" id="panel-search" role="tabpanel" aria-labelledby="tab-search">
@@ -125,7 +128,7 @@
                 <p class="error">{{ top_k_result.error }}</p>
             {% else %}
                 <div class="result-box">
-                    <p>Обработано поездок: <strong>{{ top_k_result.pool_size }}</strong> · результаты совпали с сортировкой: <strong>{{ 'Да' if top_k_result.same_result else 'Нет' }}</strong></p>
+                    <p>Обработано поездок: <strong>{{ top_k_result.pool_size }}</strong>, результаты совпали с сортировкой: <strong>{{ 'Да' if top_k_result.same_result else 'Нет' }}</strong></p>
                     <div class="badges">
                         <span class="badge">Heap: {{ top_k_result.heap_ms }} ms</span>
                         <span class="badge">Sorted: {{ top_k_result.sort_ms }} ms</span>
@@ -152,6 +155,194 @@
                 {% else %}
                     <p class="muted">По заданным условиям поездок не найдено.</p>
                 {% endif %}
+            {% endif %}
+        {% endif %}
+    </section>
+
+    <section class="panel" id="panel-pagerank" role="tabpanel" aria-labelledby="tab-pagerank" hidden>
+        <div class="panel-heading">
+            <div>
+                <h2>Важность зон поездок</h2>
+                <p class="muted">PageRank графа поездок между зонами посадки и высадки</p>
+            </div>
+        </div>
+        <form class="form-row" method="get" action="/trips">
+            <input type="hidden" name="run_pagerank" value="1">
+            <label for="pr-top-n">Количество зон</label>
+            <input id="pr-top-n" type="number" name="pr_top_n" value="{{ pagerank_result.top_n if pagerank_result and not pagerank_result.error else request.query_params.get('pr_top_n', 10) }}" min="1" max="50" required>
+            <button type="submit">Рассчитать PageRank</button>
+        </form>
+        {% if pagerank_result %}
+            {% if pagerank_result.error %}
+                <p class="error">{{ pagerank_result.error }}</p>
+            {% else %}
+                <div class="badges result-box">
+                    <span class="badge">Зон в графе: {{ pagerank_result.meta.zones }}</span>
+                    <span class="badge">Рёбер: {{ pagerank_result.meta.edges }}</span>
+                    <span class="badge">Время: {{ pagerank_result.elapsed_ms }} ms</span>
+                </div>
+                {% if pagerank_result.top %}
+                    <div class="table-wrap">
+                        <table>
+                            <thead><tr><th>#</th><th>Широта</th><th>Долгота</th><th>Score</th><th>Доля %</th></tr></thead>
+                            <tbody>
+                            {% for zone in pagerank_result.top %}
+                                <tr><td>{{ loop.index }}</td><td>{{ zone.lat }}</td><td>{{ zone.lon }}</td><td>{{ zone.score }}</td><td>{{ zone.percent }}</td></tr>
+                            {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                {% else %}
+                    <p class="muted">Для выбранных данных зон не найдено.</p>
+                {% endif %}
+            {% endif %}
+        {% endif %}
+    </section>
+
+    <section class="panel" id="panel-bootstrap" role="tabpanel" aria-labelledby="tab-bootstrap" hidden>
+        <div class="panel-heading">
+            <div>
+                <h2>Bootstrap (95% интервал)</h2>
+                <p class="muted">95% процентильный интервал длительности поездок</p>
+            </div>
+        </div>
+        <form class="form-row" method="get" action="/trips">
+            <label for="boot-stat">Статистика</label>
+            <select id="boot-stat" name="boot_stat">
+                <option value="mean" {% if request.query_params.get('boot_stat', 'mean') == 'mean' %}selected{% endif %}>Среднее</option>
+                <option value="median" {% if request.query_params.get('boot_stat') == 'median' %}selected{% endif %}>Медиана</option>
+            </select>
+            <label for="boot-repeats">Повторы</label>
+            <input id="boot-repeats" type="number" name="boot_repeats" value="{{ bootstrap_result.repeats if bootstrap_result and not bootstrap_result.error else request.query_params.get('boot_repeats', 1000) }}" min="50" max="5000" required>
+            <button type="submit">Посчитать интервал</button>
+        </form>
+        {% if bootstrap_result %}
+            {% if bootstrap_result.error %}
+                <p class="error">{{ bootstrap_result.error }}</p>
+            {% else %}
+                <div class="result-box badges">
+                    <span class="badge">Размер выборки: {{ bootstrap_result.sample_size }}</span>
+                    <span class="badge">Оценка: {{ bootstrap_result.observed }} сек</span>
+                    <span class="badge badge-highlight">95% ДИ: [{{ bootstrap_result.low }}; {{ bootstrap_result.high }}] сек</span>
+                    <span class="badge">Время: {{ bootstrap_result.elapsed_ms }} ms</span>
+                </div>
+            {% endif %}
+        {% endif %}
+    </section>
+
+    <section class="panel" id="panel-lsh" role="tabpanel" aria-labelledby="tab-lsh" hidden>
+        <div class="panel-heading">
+            <div>
+                <h2>Похожие зоны посадки</h2>
+                <p class="muted">Сравнение MinHash + LSH с точным коэффициентом Жаккара</p>
+            </div>
+        </div>
+        <form class="form-row" method="get" action="/trips">
+            <label for="lsh-zone">Зона</label>
+            <input id="lsh-zone" type="text" name="lsh_zone" placeholder="Например, 8152_-14797" value="{{ request.query_params.get('lsh_zone', '') }}" required>
+            <label for="lsh-width">Ширина полосы</label>
+            <select id="lsh-width" name="lsh_width">
+                {% for width in [2, 4, 8, 16] %}
+                    <option value="{{ width }}" {% if request.query_params.get('lsh_width', '4') == width|string %}selected{% endif %}>{{ width }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit">Найти похожие зоны</button>
+            <a class="btn" href="/trips?lsh_init=1">Показать популярные зоны</a>
+        </form>
+        {% if lsh_result and lsh_result.error %}
+            <p class="error">{{ lsh_result.error }}</p>
+        {% endif %}
+        {% if lsh_sample_zones is not none %}
+            {% if lsh_sample_zones %}
+                <div class="zone-chips" aria-label="Популярные зоны">
+                    <strong>Популярные зоны:</strong>
+                    {% for zone, destinations in lsh_sample_zones %}
+                        <a class="zone-chip" href="/trips?lsh_zone={{ zone }}&amp;lsh_width=4">{{ zone }} <span>{{ destinations }}</span></a>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <p class="muted">Подходящих зон не найдено.</p>
+            {% endif %}
+        {% endif %}
+        {% if lsh_result and not lsh_result.error %}
+            <div class="result-box badges">
+                <span class="badge">Кандидатов: {{ lsh_result.candidates_count }} / {{ lsh_result.total_zones }} зон</span>
+                <span class="badge">LSH: {{ lsh_result.lsh_ms }} ms</span>
+                <span class="badge">Полный перебор: {{ lsh_result.brute_ms }} ms</span>
+                <span class="badge">Сборка подписей: {{ lsh_result.build_ms }} ms</span>
+            </div>
+            {% if lsh_result.matches %}
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>#</th><th>Зона</th><th>Направлений</th><th>Точный Жаккар</th><th>MinHash 128</th></tr></thead>
+                        <tbody>
+                        {% for match in lsh_result.matches %}
+                            <tr>
+                                <td>{{ loop.index }}</td>
+                                <td><a href="/trips?lsh_zone={{ match.zone }}&amp;lsh_width={{ lsh_result.width }}">{{ match.zone }}</a></td>
+                                <td>{{ match.destinations }}</td>
+                                <td>{{ '%.4f'|format(match.exact_jaccard) }}</td>
+                                <td>{{ '%.4f'|format(match.minhash_est) }}</td>
+                            </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <p class="muted">Кандидаты не найдены, попробуйте другую ширину полосы.</p>
+            {% endif %}
+        {% endif %}
+    </section>
+
+    <section class="panel" id="panel-iforest" role="tabpanel" aria-labelledby="tab-iforest" hidden>
+        <div class="panel-heading">
+            <div>
+                <h2>Поиск аномальных поездок</h2>
+                <p class="muted">Isolation Forest и IQR</p>
+            </div>
+        </div>
+        <form class="form-row" method="get" action="/trips">
+            <input type="hidden" name="run_iforest" value="1">
+            <label for="if-trees">Деревьев</label>
+            <select id="if-trees" name="if_trees">
+                {% for count in [25, 100, 200] %}
+                    <option value="{{ count }}" {% if request.query_params.get('if_trees', '100') == count|string %}selected{% endif %}>{{ count }}</option>
+                {% endfor %}
+            </select>
+            <label for="if-top-n">Показать</label>
+            <input id="if-top-n" type="number" name="if_top_n" value="{{ anomalies_result.top_n if anomalies_result and not anomalies_result.error else request.query_params.get('if_top_n', 10) }}" min="1" max="50" required>
+            <button type="submit">Найти аномалии</button>
+        </form>
+        {% if anomalies_result %}
+            {% if anomalies_result.error %}
+                <p class="error">{{ anomalies_result.error }}</p>
+            {% else %}
+                <div class="result-box badges">
+                    <span class="badge">Fit: {{ anomalies_result.fit_ms }} ms</span>
+                    <span class="badge">Score: {{ anomalies_result.score_ms }} ms</span>
+                    <span class="badge">Метки IF -1: {{ anomalies_result.total_anomalies }}</span>
+                    <span class="badge">Флаги IQR: {{ anomalies_result.iqr_anomalies }}</span>
+                </div>
+                <p class="muted">Медианы датасета: длительность {{ anomalies_result.medians.duration_min }} мин, дистанция {{ anomalies_result.medians.distance_km }} км, пассажиры {{ anomalies_result.medians.passenger_count }}</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>#</th><th>ID</th><th>Длительность мин</th><th>Дистанция км</th><th>Пассажиры</th><th>IQR</th><th>Anomaly Score</th><th>Метка</th></tr></thead>
+                        <tbody>
+                        {% for row in anomalies_result.rows %}
+                            <tr>
+                                <td>{{ loop.index }}</td>
+                                <td><a href="/trips/{{ row.id }}">{{ row.id }}</a></td>
+                                <td>{{ row.duration_min }}</td>
+                                <td>{{ row.distance_km }}</td>
+                                <td>{{ row.passenger_count }}</td>
+                                <td>{{ 'Да' if row.iqr_flag else 'Нет' }}</td>
+                                <td>{{ row.anomaly_score }}</td>
+                                <td>{{ row.label }}</td>
+                            </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
             {% endif %}
         {% endif %}
     </section>
@@ -203,7 +394,7 @@
     (() => {
         const tabs = Array.from(document.querySelectorAll('.tab-btn'));
         const panels = Array.from(document.querySelectorAll('[role="tabpanel"]'));
-        const activeTab = {% if top_k_result %}'topk'{% elif query_result or benchmark %}'segment'{% else %}'search'{% endif %};
+        const activeTab = {% if anomalies_result %}'iforest'{% elif lsh_result or lsh_sample_zones is not none %}'lsh'{% elif bootstrap_result %}'bootstrap'{% elif pagerank_result %}'pagerank'{% elif top_k_result %}'topk'{% elif query_result or benchmark %}'segment'{% else %}'search'{% endif %};
 
         function activateTab(name) {
             tabs.forEach((tab) => {
